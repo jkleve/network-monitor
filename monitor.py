@@ -112,6 +112,8 @@ def main():
                         help="Seconds between ping checks (default: 5)")
     parser.add_argument("--speedtest-interval", type=int, default=300,
                         help="Seconds between speed tests (default: 300 = 5min)")
+    parser.add_argument("--degraded-interval", type=int, default=60,
+                        help="Seconds between speed tests when degraded (default: 60)")
     parser.add_argument("--min-download", type=float, default=250.0,
                         help="Minimum download Mbps before flagging degraded (default: 250)")
     parser.add_argument("--min-upload", type=float, default=50.0,
@@ -145,6 +147,7 @@ def main():
 
     # State
     is_down = False
+    is_degraded = False
     outage_start = None
     last_speedtest = 0  # epoch, so first speed test runs immediately
     running = True
@@ -164,7 +167,7 @@ def main():
     logger.info("Press Ctrl+C to stop")
 
     def do_speedtest():
-        nonlocal total_speedtests, total_degraded
+        nonlocal total_speedtests, total_degraded, is_degraded
         now = datetime.now()
         logger.info("Running speed test...")
         result = run_speed_test()
@@ -180,9 +183,17 @@ def main():
                 total_speedtests += 1
             msg = "Speed: %.1f Mbps down / %.1f Mbps up / %.0fms ping"
             if status == "degraded":
-                logger.warning(msg + " *** DEGRADED ***", dl, ul, pg)
+                if not is_degraded:
+                    logger.warning(msg + " *** DEGRADED - increasing test frequency ***", dl, ul, pg)
+                else:
+                    logger.warning(msg + " *** DEGRADED ***", dl, ul, pg)
+                is_degraded = True
             else:
-                logger.info(msg, dl, ul, pg)
+                if is_degraded:
+                    logger.info(msg + " (recovered, resuming normal test frequency)", dl, ul, pg)
+                    is_degraded = False
+                else:
+                    logger.info(msg, dl, ul, pg)
 
     while running:
         now = datetime.now()
@@ -210,7 +221,8 @@ def main():
 
         # Speed test (only when connected, run in a thread to not block ping checks)
         if connected and not is_down:
-            if time.time() - last_speedtest >= args.speedtest_interval:
+            interval = args.degraded_interval if is_degraded else args.speedtest_interval
+            if time.time() - last_speedtest >= interval:
                 last_speedtest = time.time()
                 thread = threading.Thread(target=do_speedtest, daemon=True)
                 thread.start()
