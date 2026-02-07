@@ -1,0 +1,2 @@
+#!/bin/bash
+exec /Users/jesse/src/network-monitor/venv/bin/python /Users/jesse/src/network-monitor/monitor.py "$@"
